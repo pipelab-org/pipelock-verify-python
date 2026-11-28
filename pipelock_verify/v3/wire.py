@@ -190,7 +190,8 @@ def _time(text: str) -> bool:
     if text.startswith("0000"):
         text = "2000" + text[4:]
     try:
-        datetime.fromisoformat(text)
+        # UTC_MILLIS guarantees the trailing Z; Python 3.10 parses only +00:00.
+        datetime.fromisoformat(text[:-1] + "+00:00")
     except ValueError:
         return False
     return True
