@@ -18,7 +18,6 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from ._helpers import _open_regular_input
 from .cutover import EMPTY_INVENTORY, legacy_candidate, verify_empty_cutover
-from .decision import appraise
 from .wire import (
     DIGEST,
     FINDINGS,
@@ -100,6 +99,7 @@ def head_expectation(value: str) -> tuple[str, int, str]:
         if DIGEST.fullmatch(record):
             return stream, position, record
     except ValueError:
+        # A malformed stream:seq falls through to the single usage error below.
         pass
     raise ValueError("expected head must be stream:seq:sha256:digest")
 
@@ -317,11 +317,11 @@ def _position_order(current: Record, last: Record | None, stream: str) -> str:
 
 
 if TYPE_CHECKING:
-    from sqlite3 import Connection
+    import sqlite3
 
 
 @contextmanager
-def _scratch_database() -> Iterator[Connection]:
+def _scratch_database() -> Iterator[sqlite3.Connection]:
     try:
         import sqlite3
     except ImportError as exc:
@@ -334,7 +334,7 @@ def _scratch_database() -> Iterator[Connection]:
 
 
 class Verification:
-    def __init__(self, db: Connection, opts: Options, ignored: int) -> None:
+    def __init__(self, db: sqlite3.Connection, opts: Options, ignored: int) -> None:
         self.db = db
         db.execute("""
             CREATE TABLE records (
@@ -754,8 +754,7 @@ def _accepted(finding: Document, accepted: set[tuple[str, str]]) -> bool:
             return ("allow-partial-history", finding["stream"]) in accepted
         case "LEGACY_END_UNPROVEN":
             return ("accept-discontinuity", finding["record"]) in accepted
-        case _:
-            return False
+    return False
 
 
 _DECIDING = {
@@ -857,6 +856,9 @@ def verify_paths(
     Input and usage errors raise OSError or ValueError. Evidence failures are
     represented by findings and a verification exit code in the documents.
     """
+    # Imported here: decision imports this module's types for annotations.
+    from .decision import appraise
+
     options = options or Options()
     inputs = [Path(path) for path in paths]
     options.validate(inputs)

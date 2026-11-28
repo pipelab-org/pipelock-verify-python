@@ -1,4 +1,8 @@
 Pipelock commit 89ba9038a; sdk/verifiers/python/src/pipelock_aarp_verify/v3/
 Files: __init__.py, cli.py, cutover.py, decision.py, verify.py, wire.py, registry.json
 Only parent helper imports are redirected to _helpers.py.
+Local changes (behaviour-preserving, for CodeQL): verify.py imports appraise inside verify_paths instead of at
+module level (decision imports verify's types for annotations only); verify.py annotates with sqlite3.Connection
+via a type-checking import of the sqlite3 module; verify.py head_expectation's empty except carries a comment;
+verify.py _accepted and wire.py _match_string return False after the match instead of in a catch-all case.
 Local change: wire.py _time() passes +00:00 instead of the trailing Z to datetime.fromisoformat, which rejects Z before Python 3.11.

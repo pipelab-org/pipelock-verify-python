@@ -219,8 +219,7 @@ def _match_string(value: str, kind: str) -> bool:
             return decode_base64(value.encode(), LAYOUT["public_key_bytes"]) is not None
         case "time":
             return _time(value)
-        case _:
-            return False
+    return False
 
 
 def match_field(value: Any, kind: str, required: bool) -> tuple[bool, bool]:
