@@ -21,6 +21,27 @@ pip install pipelock-verify
 
 Only one runtime dependency: [`cryptography`](https://cryptography.io) for the Ed25519 primitives.
 
+## Receipt v3-core
+
+Verify v3 evidence with a trusted signer key (repeat `--key` for multiple keys):
+
+```bash
+pipelock-verify v3 --key PUBLIC_KEY_HEX --output result -- evidence-directory
+```
+
+The Python API exposes the same verifier:
+
+```python
+from pathlib import Path
+from pipelock_verify.v3 import Options, verify_paths
+
+result = verify_paths([Path("evidence-directory")], Options(keys=("PUBLIC_KEY_HEX",), directory=True))
+```
+
+If a directory or file list also contains legacy evidence, the v3-core verifier
+returns `USE_HOST_VERIFIER` and an unsupported verdict (exit 3). Use
+`pipelock verify-receipt --chain <dir>` to verify that evidence.
+
 ## Usage
 
 ### Single receipt (auto-detects v1 vs v2)

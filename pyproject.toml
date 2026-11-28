@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pipelock-verify"
-version = "0.4.1"
-description = "Verify Pipelock receipts: ActionReceipt v1 and wrapped EvidenceReceipt v2 chains."
+version = "0.5.0"
+description = "Verify Pipelock receipt v1, v2, and v3-core evidence."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
@@ -63,10 +63,11 @@ Repository = "https://github.com/pipelab-org/pipelock-verify-python"
 pipelock-verify = "pipelock_verify.__main__:main"
 
 [tool.setuptools]
-packages = ["pipelock_verify"]
+packages = ["pipelock_verify", "pipelock_verify.v3"]
 
 [tool.setuptools.package-data]
 pipelock_verify = ["py.typed"]
+"pipelock_verify.v3" = ["registry.json", "SOURCE"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -74,7 +75,9 @@ addopts = "-ra"
 
 [tool.ruff]
 line-length = 100
-target-version = "py39"
+target-version = "py310"
+force-exclude = true
+exclude = ["pipelock_verify/v3/cli.py", "pipelock_verify/v3/cutover.py", "pipelock_verify/v3/decision.py", "pipelock_verify/v3/verify.py", "pipelock_verify/v3/wire.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "RUF"]
@@ -84,3 +87,8 @@ ignore = ["E501"]  # line length handled by formatter
 python_version = "3.10"
 strict = true
 warn_return_any = true
+
+# The upstream v3 SDK is vendored verbatim; type checking remains enabled elsewhere.
+[[tool.mypy.overrides]]
+module = "pipelock_verify.v3.*"
+ignore_errors = true
