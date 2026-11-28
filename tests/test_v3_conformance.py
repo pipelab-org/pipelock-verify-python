@@ -1,19 +1,56 @@
-"""Receipt v3-core corpus from Pipelock commit 89ba9038a."""
+"""Receipt v3-core corpus from Pipelock commit 89ba9038a.
 
+The shared corpus ships as one archive so the source diff stays reviewable;
+its digest is pinned and it is unpacked into a temporary directory.
+"""
+
+import hashlib
 import json
 import shutil
-from pathlib import Path
+import subprocess
+import sys
+import tarfile
+import tempfile
+from pathlib import Path, PurePosixPath
 
 import pytest
 
 from pipelock_verify.__main__ import main
 
-CORPUS = Path(__file__).parent / "conformance" / "v3"
+ARCHIVE = Path(__file__).parent / "conformance" / "receipt-v3-corpus.tar.gz"
+ARCHIVE_SHA256 = "87397f0cab0bd3faa260a995bb1c9c02c90b1149e0063f1f33b2a51260e8fa1d"
+
+
+def _unpack_corpus() -> Path:
+    data = ARCHIVE.read_bytes()
+    assert hashlib.sha256(data).hexdigest() == ARCHIVE_SHA256, "receipt v3 corpus archive changed"
+    target = Path(tempfile.mkdtemp(prefix="receipt-v3-corpus-"))
+    with tarfile.open(ARCHIVE, mode="r:gz") as tar:
+        for member in tar.getmembers():
+            name = PurePosixPath(member.name)
+            if not member.isfile() or name.is_absolute() or ".." in name.parts:
+                raise ValueError(f"unexpected corpus archive member: {member.name}")
+            destination = target.joinpath(*name.parts)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            source = tar.extractfile(member)
+            assert source is not None
+            destination.write_bytes(source.read())
+    return target
+
+
+CORPUS = _unpack_corpus()
 REQUESTS = sorted(CORPUS.glob("*/request.json"))
 
 
 def test_corpus_present():
-    assert REQUESTS, "receipt v3 corpus is missing"
+    assert len(REQUESTS) == 404, "receipt v3 corpus is incomplete"
+
+
+@pytest.mark.parametrize("first", ["verify", "decision"])
+def test_v3_modules_import_in_either_order(first):
+    second = "decision" if first == "verify" else "verify"
+    code = f"import pipelock_verify.v3.{first}, pipelock_verify.v3.{second}"
+    subprocess.run([sys.executable, "-c", code], check=True, cwd=Path(__file__).parent.parent)
 
 
 def flags(request):
