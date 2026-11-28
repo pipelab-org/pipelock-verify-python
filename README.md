@@ -35,7 +35,10 @@ The Python API exposes the same verifier:
 from pathlib import Path
 from pipelock_verify.v3 import Options, verify_paths
 
-result = verify_paths([Path("evidence-directory")], Options(keys=("PUBLIC_KEY_HEX",), directory=True))
+document, projection = verify_paths(
+    [Path("evidence-directory")], Options(keys=("PUBLIC_KEY_HEX",), directory=True)
+)
+print(document["verdict"], document["exit_code"])
 ```
 
 If a directory or file list also contains legacy evidence, the v3-core verifier
