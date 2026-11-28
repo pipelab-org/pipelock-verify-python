@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-11-27
+
+### Added
+
+- Receipt v3-core verification through the `v3` command and `pipelock_verify.v3` API.
+  Mixed legacy evidence returns `USE_HOST_VERIFIER` with an unsupported verdict;
+  use `pipelock verify-receipt --chain <dir>` for that evidence.
+
 ## [0.4.1] - 2026-10-12
 
 ### Fixed
