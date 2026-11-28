@@ -1,0 +1,3 @@
+Pipelock commit 89ba9038a; sdk/verifiers/python/src/pipelock_aarp_verify/v3/
+Files: __init__.py, cli.py, cutover.py, decision.py, verify.py, wire.py, registry.json
+Only parent helper imports are redirected to _helpers.py.
