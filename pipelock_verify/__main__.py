@@ -77,6 +77,12 @@ def _print_chain(result: ChainResult, path: Path) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if arguments and arguments[0] == "v3":
+        from .v3.cli import run
+
+        return run(arguments[1:])
+
     parser = argparse.ArgumentParser(
         prog="pipelock_verify",
         description=(
@@ -132,7 +138,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         version=f"pipelock-verify {__version__}",
     )
 
-    args = parser.parse_args(argv)
+    args = parser.parse_args(arguments)
     path: Path = args.path
 
     if not path.exists():
