@@ -322,7 +322,7 @@ one `pipelock verify-receipt` reports.
 ## Development
 
 ```bash
-git clone https://github.com/luckyPipewrench/pipelock-verify-python
+git clone https://github.com/pipelab-org/pipelock-verify-python
 cd pipelock-verify-python
 python -m venv .venv
 source .venv/bin/activate
