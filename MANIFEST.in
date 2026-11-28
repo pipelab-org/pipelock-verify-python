@@ -1,0 +1,2 @@
+recursive-include tests/conformance *
+recursive-include tests/fixtures *
