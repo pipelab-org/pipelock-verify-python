@@ -12,12 +12,13 @@ from collections.abc import Iterable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO
+from typing import Any, BinaryIO
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from ._helpers import _open_regular_input
 from .cutover import EMPTY_INVENTORY, legacy_candidate, verify_empty_cutover
+from .decision import appraise
 from .wire import (
     DIGEST,
     FINDINGS,
@@ -316,12 +317,8 @@ def _position_order(current: Record, last: Record | None, stream: str) -> str:
     return ""
 
 
-if TYPE_CHECKING:
-    import sqlite3
-
-
 @contextmanager
-def _scratch_database() -> Iterator[sqlite3.Connection]:
+def _scratch_database() -> Iterator[Any]:  # yields a sqlite3.Connection
     try:
         import sqlite3
     except ImportError as exc:
@@ -334,7 +331,7 @@ def _scratch_database() -> Iterator[sqlite3.Connection]:
 
 
 class Verification:
-    def __init__(self, db: sqlite3.Connection, opts: Options, ignored: int) -> None:
+    def __init__(self, db: Any, opts: Options, ignored: int) -> None:  # db: sqlite3.Connection
         self.db = db
         db.execute("""
             CREATE TABLE records (
@@ -856,9 +853,6 @@ def verify_paths(
     Input and usage errors raise OSError or ValueError. Evidence failures are
     represented by findings and a verification exit code in the documents.
     """
-    # Imported here: decision imports this module's types for annotations.
-    from .decision import appraise
-
     options = options or Options()
     inputs = [Path(path) for path in paths]
     options.validate(inputs)

@@ -7,12 +7,14 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import Any
 
 from .wire import KINDS, LIMITS, REGISTRY, Document, digest
 
-if TYPE_CHECKING:
-    from .verify import Verification, _Stream
+# verify.Verification and verify._Stream, used only in annotations. Not imported:
+# verify imports this module, and the import would form a cycle.
+Verification = Any
+_Stream = Any
 
 _RELEASES = {"allow", "warn", "strip", "forward", "redirect"}
 _OUTCOME_RELATION = {
