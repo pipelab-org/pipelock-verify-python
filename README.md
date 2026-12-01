@@ -19,12 +19,26 @@ With Python 3.10 or later, create a virtual environment in an empty working dire
 On Debian or Ubuntu, install the matching `python3-venv` package if Python reports
 that `ensurepip` is unavailable.
 
+On macOS or Linux:
+
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install pipelock-verify
 pipelock-verify --version
 ```
+
+On Windows, use Command Prompt:
+
+```bat
+py -3 -m venv .venv
+.venv\Scripts\activate.bat
+python -m pip install pipelock-verify
+pipelock-verify --version
+```
+
+After installation, you can also run `.venv\Scripts\pipelock-verify.exe`
+directly from the working directory without activating the environment.
 
 To check your installation, download a signed sample receipt and verify it with
 its public test key:
