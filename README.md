@@ -95,8 +95,9 @@ if not result.valid:
 print(f"OK: {result.action_id} {result.verdict} {result.target}")
 ```
 
-Omitting `public_key_hex` checks the signature against the key embedded in the receipt,
-so pin the public key you trust for your signer in production.
+For ActionReceipt v1, omitting `public_key_hex` verifies the signature with the
+receipt's embedded key. Pass the public key you trust to verify the expected signer.
+EvidenceReceipt v2 verification requires an explicit `public_key_hex`.
 
 The `verify()` function automatically routes to the correct verification
 path based on the `record_type` field:
