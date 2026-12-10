@@ -1,4 +1,4 @@
-Pipelock commit 89ba9038a; sdk/verifiers/python/src/pipelock_aarp_verify/v3/
+Pipelock commit 89e942d847cdd0946c99edae2f24faeda8434d19; sdk/verifiers/python/src/pipelock_aarp_verify/v3/
 Files: __init__.py, cli.py, cutover.py, decision.py, verify.py, wire.py, registry.json
 Only parent helper imports are redirected to _helpers.py.
 Local changes (behaviour-preserving, for CodeQL): decision.py no longer imports verify (its Verification and
