@@ -84,14 +84,20 @@ returns `USE_HOST_VERIFIER` and an unsupported verdict (exit 3). Use
 ```python
 import pipelock_verify
 
-with open("receipt.json", "rb") as f:
-    result = pipelock_verify.verify(f.read())
+TRUSTED_KEY = "4655a7e605c12ebb00a46037881c33c5bca5eb74b45a02e8e7261a7ff5a21678"
+
+with open("tests/conformance/valid-single.json", "rb") as f:
+    result = pipelock_verify.verify(f.read(), public_key_hex=TRUSTED_KEY)
 
 if not result.valid:
     raise SystemExit(f"bad receipt: {result.error}")
 
 print(f"OK: {result.action_id} {result.verdict} {result.target}")
 ```
+
+For ActionReceipt v1, omitting `public_key_hex` verifies the signature with the
+receipt's embedded key. Pass the public key you trust to verify the expected signer.
+EvidenceReceipt v2 verification requires an explicit `public_key_hex`.
 
 The `verify()` function automatically routes to the correct verification
 path based on the `record_type` field:
