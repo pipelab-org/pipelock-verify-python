@@ -1,4 +1,4 @@
-"""Receipt v3-core corpus from Pipelock commit 89ba9038a.
+"""Receipt v3-core corpus from Pipelock commit 89e942d847.
 
 The shared corpus ships as one archive so the source diff stays reviewable;
 its digest is pinned and it is unpacked into a temporary directory.
@@ -18,7 +18,7 @@ import pytest
 from pipelock_verify.__main__ import main
 
 ARCHIVE = Path(__file__).parent / "conformance" / "receipt-v3-corpus.tar.gz"
-ARCHIVE_SHA256 = "87397f0cab0bd3faa260a995bb1c9c02c90b1149e0063f1f33b2a51260e8fa1d"
+ARCHIVE_SHA256 = "8a58ea6aea02bff820653e0e87f0653b5ff919acb7cd4167e39c4cc049dd952a"
 
 
 def _unpack_corpus() -> Path:
@@ -43,7 +43,7 @@ REQUESTS = sorted(CORPUS.glob("*/request.json"))
 
 
 def test_corpus_present():
-    assert len(REQUESTS) == 404, "receipt v3 corpus is incomplete"
+    assert len(REQUESTS) == 392, "receipt v3 corpus is incomplete"
 
 
 @pytest.mark.parametrize("first", ["verify", "decision"])
