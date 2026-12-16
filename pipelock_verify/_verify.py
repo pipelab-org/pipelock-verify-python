@@ -12,6 +12,7 @@ from typing import Any
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from . import _secret_egress
 from ._canonical import (
     _ACTION_RECORD_FIELDS,
     _GROUP_BINDING_FIELDS,
@@ -158,7 +159,7 @@ def verify(
     """
     try:
         parsed = _parse_receipt(source)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         return VerifyResult(valid=False, error=f"parsing receipt: {exc}")
     except InvalidReceiptError as exc:
         return VerifyResult(valid=False, error=str(exc))
@@ -166,10 +167,18 @@ def verify(
     # Transparently unwrap a flight-recorder entry wrapper if present so
     # callers can feed either bare receipt JSON or an entry dump.
     try:
-        receipt = _extract_evidence(parsed)
+        receipt = _extract_evidence(parsed, source if isinstance(source, (str, bytes)) else None)
         if receipt is None:
             receipt = _extract_receipt(parsed)
-    except (InvalidReceiptError, json.JSONDecodeError) as exc:
+            if (
+                receipt is not None
+                and receipt.get("payload_kind") == _secret_egress.KIND
+                and receipt is not parsed
+            ):
+                raise InvalidReceiptError(
+                    "secret-egress records require an evidence_receipt wrapper"
+                )
+    except (InvalidReceiptError, json.JSONDecodeError, UnicodeDecodeError) as exc:
         return VerifyResult(valid=False, error=str(exc))
     if receipt is None:
         return VerifyResult(
@@ -185,11 +194,18 @@ def verify(
                 error="a public key is required to verify EvidenceReceipt v2 signatures",
             )
         err = _verify_current_evidence(receipt, public_key_hex, expected_signer_key_id)
+        action_id = receipt.get("event_id") if err is None else None
+        transport = None
+        if err is None and receipt["payload_kind"] == _secret_egress.KIND:
+            decision = receipt["payload"]["decision"]
+            action_id = decision["action_id"]
+            transport = decision["transport"]
         signature = receipt.get("signature")
         return VerifyResult(
             valid=err is None,
             error=err,
-            action_id=receipt.get("event_id") if err is None else None,
+            action_id=action_id,
+            transport=transport,
             action_type=receipt.get("payload_kind") if err is None else None,
             signer_key=signature.get("signer_key_id") if isinstance(signature, dict) else None,
             chain_seq=receipt.get("chain_seq") if err is None else None,
@@ -274,7 +290,7 @@ def verify_chain(
         receipts, evidence = _read_jsonl_entries(Path(jsonl_path))
     except FileNotFoundError as exc:
         return ChainResult(valid=False, error=f"reading file: {exc}")
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         return ChainResult(valid=False, error=f"parsing JSONL: {exc}")
     except InvalidReceiptError as exc:
         # _read_jsonl_entries raises this when a line parses as JSON but doesn't
@@ -335,6 +351,8 @@ def _parse_receipt(source: str | bytes | dict[str, Any]) -> dict[str, Any]:
     parsed = loads_no_duplicate_keys(source)
     if not isinstance(parsed, dict):
         raise InvalidReceiptError("receipt must be a JSON object")
+    if parsed.get("payload_kind") == _secret_egress.KIND:
+        _check_egress_source(parsed, source)
     _attach_raw_ext(parsed, source)
     return parsed
 
@@ -413,7 +431,27 @@ def _attach_raw_ext(parsed: dict[str, Any], source_text: str) -> None:
         _attach_receipt_raw_ext(parsed["detail"], raw_detail)
 
 
-def _extract_evidence(parsed: dict[str, Any]) -> dict[str, Any] | None:
+def _check_egress_source(receipt: dict[str, Any], raw: str) -> None:
+    """Enforce rules that a decoded dictionary cannot express."""
+    timestamp = _find_top_level_raw_member(raw, "timestamp")
+    if timestamp is None or timestamp != json.dumps(receipt.get("timestamp")):
+        raise InvalidReceiptError("invalid secret-egress timestamp encoding")
+    for key in ("receipt_version", "chain_seq", "contract_generation"):
+        if key in receipt and _find_top_level_raw_member(raw, key) != str(receipt[key]):
+            raise InvalidReceiptError("invalid secret-egress integer encoding")
+    payload = _find_top_level_raw_member(raw, "payload")
+    decision = _find_top_level_raw_member(payload, "decision") if payload else None
+    try:
+        size = len(decision.encode("utf-8")) if decision else 0
+    except UnicodeEncodeError as exc:
+        raise InvalidReceiptError("invalid secret-egress decision encoding") from exc
+    if not 0 < size <= 16 * 1024:
+        raise InvalidReceiptError("invalid secret-egress decision size")
+
+
+def _extract_evidence(
+    parsed: dict[str, Any], source: str | bytes | None = None
+) -> dict[str, Any] | None:
     """Return the detail of an ``evidence_receipt`` recorder entry, else None."""
     if parsed.get("type") != _EVIDENCE_ENTRY_TYPE:
         return None
@@ -426,6 +464,15 @@ def _extract_evidence(parsed: dict[str, Any]) -> dict[str, Any] | None:
         raise InvalidReceiptError("evidence detail must be a JSON object")
     if detail.get("record_type") != "evidence_receipt_v2":
         raise InvalidReceiptError("evidence detail must carry an EvidenceReceipt v2")
+    if detail.get("payload_kind") == _secret_egress.KIND:
+        raw = parsed["detail"]
+        if isinstance(raw, bytes):
+            raw = raw.decode("utf-8")
+        if isinstance(raw, str):
+            _check_egress_source(detail, raw)
+        elif source is not None:
+            text = source.decode("utf-8") if isinstance(source, bytes) else source
+            _check_egress_source(detail, _find_top_level_raw_member(text, "detail") or "")
     return detail
 
 
@@ -489,7 +536,7 @@ def _read_jsonl_entries(path: Path) -> tuple[list[dict[str, Any]], list[Any]]:
         if not isinstance(parsed, dict):
             raise json.JSONDecodeError(f"line {lineno}: JSONL entry must be a JSON object", line, 0)
         try:
-            detail = _extract_evidence(parsed)
+            detail = _extract_evidence(parsed, line)
         except json.JSONDecodeError as exc:
             raise InvalidReceiptError(f"line {lineno}: evidence detail: {exc}") from exc
         if detail is not None:
