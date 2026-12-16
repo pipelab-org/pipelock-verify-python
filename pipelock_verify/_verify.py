@@ -108,6 +108,8 @@ class VerifyResult:
     chain_seq: int | None = None
     chain_prev_hash: str | None = None
     timestamp: str | None = None
+    # On valid secret-egress receipts, did we also check the original JSON?
+    source_checked: bool | None = None
 
 
 @dataclass
@@ -196,16 +198,21 @@ def verify(
         err = _verify_current_evidence(receipt, public_key_hex, expected_signer_key_id)
         action_id = receipt.get("event_id") if err is None else None
         transport = None
+        source_checked = None
         if err is None and receipt["payload_kind"] == _secret_egress.KIND:
             decision = receipt["payload"]["decision"]
             action_id = decision["action_id"]
             transport = decision["transport"]
+            source_checked = isinstance(source, (str, bytes)) or (
+                receipt is not parsed and isinstance(parsed.get("detail"), (str, bytes))
+            )
         signature = receipt.get("signature")
         return VerifyResult(
             valid=err is None,
             error=err,
             action_id=action_id,
             transport=transport,
+            source_checked=source_checked,
             action_type=receipt.get("payload_kind") if err is None else None,
             signer_key=signature.get("signer_key_id") if isinstance(signature, dict) else None,
             chain_seq=receipt.get("chain_seq") if err is None else None,

@@ -597,14 +597,19 @@ def test_egress_golden(tmp_path: Path, capsys: Any) -> None:
     single = verify(raw, key)
     assert single.valid and single.transport == "forward"
     assert single.action_id == record["payload"]["decision"]["action_id"]
-    assert verify_evidence(record, key).valid
+    assert single.source_checked is True
+    for result in (verify(record, key), verify_evidence(record, key)):
+        assert result.valid and result.source_checked is False
     assert not verify(raw, GOLDEN_KEY).valid
     assert not verify(raw, key, expected_signer_key_id=GOLDEN_KEY).valid
     assert main([str(_EGRESS_PATH), "--mode", "single", "--key", key]) == 0
     assert single.action_id in capsys.readouterr().out
     for detail in (record, raw.decode()):
         entry = {"type": "evidence_receipt", "detail": detail}
-        assert verify(json.dumps(entry), key).valid
+        wrapped = verify(json.dumps(entry), key)
+        assert wrapped.valid and wrapped.source_checked is True
+        parsed = verify(entry, key)
+        assert parsed.valid and parsed.source_checked is isinstance(detail, str)
         chain = verify_chain(_write(tmp_path, [entry]), key)
         assert chain.valid and chain.evidence_count == 1
         assert not verify_chain(_write(tmp_path, [entry, entry]), key).valid
@@ -726,3 +731,15 @@ def test_egress_requires_lowercase_signature_hex() -> None:
     assert digits.upper() != digits
     record["signature"]["signature"] = f"{prefix}:{digits.upper()}"
     assert not verify(json.dumps(record), key).valid
+
+
+@pytest.mark.parametrize("width", range(1, 10))
+def test_egress_fractional_seconds(tmp_path: Path, width: int) -> None:
+    record = json.loads(_EGRESS_PATH.read_bytes())
+    key = Ed25519PrivateKey.generate()
+    record["timestamp"] = "2026-09-30T12:00:00." + "1" * width + "Z"
+    _resign(record, key)
+    result = verify(json.dumps(record), _key_hex(key))
+    assert result.valid and result.timestamp == record["timestamp"]
+    entry = {"type": "evidence_receipt", "detail": record}
+    assert verify_chain(_write(tmp_path, [entry]), _key_hex(key)).valid

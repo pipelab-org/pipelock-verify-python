@@ -324,7 +324,11 @@ including its planned or observed byte form. A valid signature does not
 establish that every check ran, that the policy authorized the action, or
 that the recorder saved every event. Verify the original JSON to check the
 timestamp and integer spellings and the decision size. A parsed dictionary
-cannot preserve those details.
+cannot preserve those details. On a valid secret-egress receipt, check
+`result.source_checked` to tell whether the verifier also checked the original
+receipt JSON. `verify_evidence()` accepts dictionaries and returns `False`
+for that field. Use `verify()` with the original bytes for both checks.
+For other receipt kinds the field is `None`.
 
 Chain mode rejects bare v2 lines in a JSONL file.
 

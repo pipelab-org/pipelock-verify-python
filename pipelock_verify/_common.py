@@ -40,24 +40,11 @@ def _is_valid_rfc3339(value: Any) -> bool:
     if not _RFC3339_RE.match(value):
         return False
     candidate = value[:-1] + "+00:00" if value.endswith("Z") else value
-    # Truncate fractional seconds to 6 digits so fromisoformat accepts
-    # Go's nanosecond timestamps on Python 3.9/3.10. The regex above has
-    # already validated the overall shape, so we know there is at most one
-    # ``.`` before the timezone offset.
-    match = re.match(
-        r"^(?P<prefix>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})"
-        r"(?:\.(?P<frac>\d{1,9}))?"
-        r"(?P<offset>[+-]\d{2}:\d{2})$",
-        candidate,
-    )
-    if match is None:
-        return False
-    prefix = match.group("prefix")
-    frac = match.group("frac") or ""
-    offset = match.group("offset")
-    truncated = f"{prefix}.{frac[:6]}{offset}" if frac else f"{prefix}{offset}"
+    # The shape check already validated the fraction. Python 3.10 accepts
+    # only three or six digits, so omit it for calendar validation alone.
+    calendar = re.sub(r"\.\d{1,9}", "", candidate)
     try:
-        datetime.fromisoformat(truncated)
+        datetime.fromisoformat(calendar)
     except ValueError:
         return False
     return True
