@@ -24,7 +24,9 @@ from typing import Any
 # or non-numeric content. The regex below enforces the shape; a follow-up
 # datetime.fromisoformat() call catches semantic errors like month 13 or
 # day 32. Both checks must pass or the timestamp is invalid.
-_RFC3339_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$")
+_RFC3339_RE = re.compile(
+    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$", re.ASCII
+)
 
 
 def _is_valid_rfc3339(value: Any) -> bool:
