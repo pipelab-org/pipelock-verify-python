@@ -14,8 +14,8 @@ verifier does (``internal/contract/receipt``):
   JCS bytes, and a single signer across the chain.
 
 Payload bodies are validated with the current Go payload rules
-(``EvidenceReceipt.Validate``), including ``proxy_decision_with_spans``
-and shadow-delta aggregation. ``secret_egress_decision_v1`` is rejected.
+(``EvidenceReceipt.Validate``), including ``proxy_decision_with_spans``,
+shadow-delta aggregation and ``secret_egress_decision_v1``.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from typing import Any
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from . import _secret_egress
 from ._common import _is_valid_rfc3339
 from ._jcs import JCSError, canonicalize
 
@@ -91,7 +92,7 @@ _CANONICALIZATION = {
 _PAYLOAD_AUTHORITY = {
     "proxy_decision": "receipt-signing",
     "proxy_decision_with_spans": "receipt-signing",
-    "secret_egress_decision_v1": "receipt-signing",
+    _secret_egress.KIND: "receipt-signing",
     "contract_ratified": "receipt-signing",
     "contract_promote_intent": "contract-activation-signing",
     "contract_promote_committed": "receipt-signing",
@@ -105,15 +106,11 @@ _PAYLOAD_AUTHORITY = {
     "key_rotation": "contract-activation-signing",
     "contract_redaction_request": "contract-activation-signing",
 }
-# Kinds whose signature is not the plain envelope signature checked here.
-_UNSUPPORTED_KINDS = frozenset({"secret_egress_decision_v1"})
-_POLICY_HASH_KINDS = frozenset(
-    {"proxy_decision", "proxy_decision_with_spans", "secret_egress_decision_v1"}
-)
+_POLICY_HASH_KINDS = frozenset({"proxy_decision", "proxy_decision_with_spans", _secret_egress.KIND})
 # crit names tied to one payload kind: allowed for that kind and required by it.
 _KIND_CRIT = {
     "proxy_decision_with_spans": "source_spans",
-    "secret_egress_decision_v1": "secret_egress_decision_v1",
+    _secret_egress.KIND: _secret_egress.KIND,
 }
 _ZERO_SIGNATURE = {"signer_key_id": "", "key_purpose": "", "algorithm": "", "signature": ""}
 
@@ -198,15 +195,17 @@ def check_structure(receipt: Any) -> str | None:
     payload_kind = receipt["payload_kind"]
     if not isinstance(payload_kind, str) or payload_kind not in _PAYLOAD_AUTHORITY:
         return f"unknown payload_kind: {payload_kind!r}"
-    if payload_kind in _UNSUPPORTED_KINDS:
-        return f"payload_kind {payload_kind!r} is not supported by this verifier"
+    egress = payload_kind == _secret_egress.KIND
     err = _check_crit(receipt["crit"], payload_kind)
     if err:
         return err
     event_id = receipt["event_id"]
     if not isinstance(event_id, str) or event_id == "":
         return "event_id is required"
-    if not _is_valid_rfc3339(receipt["timestamp"]):
+    if egress:
+        if not _secret_egress.canonical_time(receipt["timestamp"]):
+            return "secret-egress timestamp must use canonical UTC"
+    elif not _is_valid_rfc3339(receipt["timestamp"]):
         return "timestamp must be RFC 3339"
     for name in _OPTIONAL_STRING_FIELDS:
         if name in receipt and (not isinstance(receipt[name], str) or receipt[name] == ""):
@@ -233,13 +232,22 @@ def check_structure(receipt: Any) -> str | None:
     # Imported lazily: _evidence calls back into this module for current envelopes.
     from ._evidence import validate_current_payload
 
-    if err := validate_current_payload(payload_kind, receipt["payload"]):
+    if egress:
+        if max(seq, receipt.get("contract_generation", 0)) > (1 << 53) - 1:
+            return "secret-egress sequence or generation exceeds safe integer range"
+        if not all(receipt.get("delegation_chain", [])):
+            return "secret-egress delegation entries cannot be empty"
+        if err := _secret_egress.check_decision(receipt["payload"], event_id):
+            return err
+    elif err := validate_current_payload(payload_kind, receipt["payload"]):
         return err
     sig = receipt["signature"]
     if not isinstance(sig, dict) or set(sig) != _SIGNATURE_FIELDS:
         return f"signature must carry exactly {sorted(_SIGNATURE_FIELDS)}"
     if not all(isinstance(sig[name], str) for name in _SIGNATURE_FIELDS):
         return "signature fields must be strings"
+    if egress and not re.fullmatch(r"ed25519:[a-f0-9]{128}", sig["signature"]):
+        return "invalid secret-egress signature encoding"
     if sig["signer_key_id"] == "":
         return "signature.signer_key_id is required"
     if sig["key_purpose"] != _PAYLOAD_AUTHORITY[payload_kind]:
@@ -308,7 +316,7 @@ def verify_receipt(
         return sig
     try:
         preimage = signable_preimage(receipt)
-    except JCSError as exc:
+    except (JCSError, UnicodeEncodeError) as exc:
         return f"computing preimage: {exc}"
     try:
         Ed25519PublicKey.from_public_bytes(key_bytes).verify(sig, preimage)
@@ -369,7 +377,7 @@ def verify_evidence_chain(
             )
         try:
             prev_hash = receipt_hash(receipt)
-        except JCSError as exc:
+        except (JCSError, UnicodeEncodeError) as exc:
             return EvidenceChainResult(
                 valid=False, broken_at_seq=i, error=f"evidence seq {i}: hashing: {exc}"
             )

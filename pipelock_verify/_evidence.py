@@ -18,6 +18,7 @@ from typing import Any
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from . import _secret_egress
 from ._common import InvalidReceiptError, _is_valid_rfc3339
 from ._jcs import JCSError, canonicalize, parse_json_strict
 
@@ -235,6 +236,8 @@ class EvidenceVerifyResult:
     chain_seq: int | None = None
     chain_prev_hash: str | None = None
     timestamp: str | None = None
+    # On valid secret-egress receipts, did we also check the original JSON?
+    source_checked: bool | None = None
 
 
 # Current-schema payload rules published by internal/contract/receipt at the
@@ -583,6 +586,7 @@ def _verify_current_schema_evidence(
         return EvidenceVerifyResult(valid=False, error=err)
     return EvidenceVerifyResult(
         valid=True,
+        source_checked=False if receipt.get("payload_kind") == _secret_egress.KIND else None,
         event_id=receipt.get("event_id") if isinstance(receipt.get("event_id"), str) else None,
         record_type=receipt.get("record_type")
         if isinstance(receipt.get("record_type"), str)

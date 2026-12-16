@@ -174,13 +174,13 @@ def test_spans_kind_requires_source_spans_crit() -> None:
     assert "source_spans" in (result.error or "")
 
 
-def test_secret_egress_kind_fails_closed() -> None:
+def test_secret_egress_rejects_relabelled_proxy_payload() -> None:
     receipt = _golden()
     receipt["payload_kind"] = "secret_egress_decision_v1"
     receipt["crit"] = ["canonicalization", "secret_egress_decision_v1"]
     result = verify(receipt, GOLDEN_KEY)
     assert not result.valid
-    assert "not supported" in (result.error or "")
+    assert "secret-egress" in (result.error or "")
 
 
 def test_wrapped_evidence_entry_verifies_in_single_mode() -> None:
@@ -584,3 +584,162 @@ def test_current_shadow_null_exemplars_still_fail_nonzero_count() -> None:
     result = verify(receipt, _key_hex(key))
     assert not result.valid
     assert "delta_sample_count" in (result.error or "")
+
+
+# Go's sdk/conformance/testdata/secret-egress-v1/valid-intent-block.json.
+_EGRESS_PATH = CURRENT / "valid_secret_egress_decision.json"
+
+
+def test_egress_golden(tmp_path: Path, capsys: Any) -> None:
+    raw = _EGRESS_PATH.read_bytes()
+    record = json.loads(raw)
+    key = record["signature"]["signer_key_id"]
+    single = verify(raw, key)
+    assert single.valid and single.transport == "forward"
+    assert single.action_id == record["payload"]["decision"]["action_id"]
+    assert single.source_checked is True
+    for result in (verify(record, key), verify_evidence(record, key)):
+        assert result.valid and result.source_checked is False
+    assert not verify(raw, GOLDEN_KEY).valid
+    assert not verify(raw, key, expected_signer_key_id=GOLDEN_KEY).valid
+    assert main([str(_EGRESS_PATH), "--mode", "single", "--key", key]) == 0
+    assert single.action_id in capsys.readouterr().out
+    for detail in (record, raw.decode()):
+        entry = {"type": "evidence_receipt", "detail": detail}
+        wrapped = verify(json.dumps(entry), key)
+        assert wrapped.valid and wrapped.source_checked is True
+        parsed = verify(entry, key)
+        assert parsed.valid and parsed.source_checked is isinstance(detail, str)
+        chain = verify_chain(_write(tmp_path, [entry]), key)
+        assert chain.valid and chain.evidence_count == 1
+        assert not verify_chain(_write(tmp_path, [entry, entry]), key).valid
+
+
+@pytest.mark.parametrize("wrapper", ["bare", "object", "string"])
+@pytest.mark.parametrize("mutation", ["sequence", "timestamp", "size", "duplicate"])
+def test_egress_source_fidelity(tmp_path: Path, wrapper: str, mutation: str) -> None:
+    record = json.loads(_EGRESS_PATH.read_bytes())
+    key = record["signature"]["signer_key_id"]
+    raw = json.dumps(record, separators=(",", ":"))
+    if mutation == "sequence":
+        raw = raw.replace('"chain_seq":0', '"chain_seq":-0')
+    elif mutation == "timestamp":
+        raw = raw.replace("T12:", r"\u005412:")
+    elif mutation == "size":
+        raw = raw.replace('"decision":{', '"decision":{' + " " * 16384)
+    else:
+        raw = raw.replace('"version":1', '"version":1,"version":1')
+    # Every alteration disappears on ordinary JSON decoding.
+    assert json.loads(raw) == record
+    if wrapper != "bare":
+        detail = json.dumps(raw) if wrapper == "string" else raw
+        raw = '{"type":"evidence_receipt","detail":' + detail + "}"
+        path = tmp_path / "evidence.jsonl"
+        path.write_text(raw + "\n")
+        assert not verify_chain(path, key).valid
+    assert not verify(raw, key).valid
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        ("timestamp", "2026-09-30T24:00:00Z"),
+        ("timestamp", "2026-09-30T12:00:00.10Z"),
+        ("contract_generation", 1 << 53),
+        ("delegation_chain", [""]),
+        ("crit", ["canonicalization"]),
+        ("payload.registry_hash", ""),
+        ("payload.decision.version", True),
+        ("payload.decision.location", "unknown"),
+        ("payload.decision.planned_byte_form", "original"),
+        ("payload.decision.authorization", {"kind": "none", "origin": "operator"}),
+        ("payload.decision.destination_redaction", {"reason": "classified_sensitive"}),
+        ("payload.decision.destination_ref", "UPPER.example"),
+        ("payload.decision.destination_ref", "127.1"),
+        ("payload.decision.destination_ref", "::ffff:192.0.2.1"),
+        ("payload.decision.transport", "connect"),
+        ("payload.decision.boundary", []),
+        ("payload.decision.phase", "outcome"),
+        ("payload.decision.outcome", None),
+        ("payload.decision.rewrite_fallback", {}),
+    ],
+)
+def test_egress_resigned_invalid(path: str, value: Any) -> None:
+    record = json.loads(_EGRESS_PATH.read_bytes())
+    key = Ed25519PrivateKey.generate()
+    cursor = record
+    *prefix, last = path.split(".")
+    for part in prefix:
+        cursor = cursor[part]
+    cursor[last] = value
+    _resign(record, key)
+    result = verify(record, _key_hex(key))
+    assert not result.valid and result.error != "signature verification failed"
+
+
+def test_egress_observed_contradiction_is_evidence() -> None:
+    record = json.loads(_EGRESS_PATH.read_bytes())
+    key = Ed25519PrivateKey.generate()
+    d = record["payload"]["decision"]
+    d.update(phase="outcome", outcome={"release": "complete", "byte_form": "original"})
+    _resign(record, key)
+    assert verify(record, _key_hex(key)).valid
+    d["outcome"]["release"] = "none"
+    _resign(record, key)
+    assert not verify(record, _key_hex(key)).valid
+
+
+@pytest.mark.parametrize("encoded", [False, True])
+def test_egress_requires_evidence_wrapper(encoded: bool) -> None:
+    record = json.loads(_EGRESS_PATH.read_bytes())
+    key = record["signature"]["signer_key_id"]
+    detail = json.dumps(record) if encoded else record
+    assert not verify(json.dumps({"type": "action_receipt", "detail": detail}), key).valid
+
+
+@pytest.mark.parametrize(
+    ("handling", "authority"), [("authorize", "authorization"), ("exempt", "exemption")]
+)
+def test_egress_authority_and_fallback(handling: str, authority: str) -> None:
+    record = json.loads(_EGRESS_PATH.read_bytes())
+    key = Ed25519PrivateKey.generate()
+    d = record["payload"]["decision"]
+    del d["destination_ref"]
+    d.update(
+        destination_redaction={"reason": "classified_sensitive"},
+        finding_disposition=handling,
+        authorization={"kind": authority, "ref": "example", "origin": "operator"},
+        rewrite_fallback={
+            "reason": "no_safe_raw_span",
+            "policy_origin": "builtin",
+            "policy_ref": "example",
+        },
+        planned_byte_form="original",
+    )
+    _resign(record, key)
+    assert verify(record, _key_hex(key)).valid
+    del d["authorization"]["origin"]
+    _resign(record, key)
+    assert not verify(record, _key_hex(key)).valid
+
+
+def test_egress_requires_lowercase_signature_hex() -> None:
+    record = json.loads(_EGRESS_PATH.read_bytes())
+    key = record["signature"]["signer_key_id"]
+    signature = record["signature"]["signature"]
+    prefix, digits = signature.split(":")
+    assert digits.upper() != digits
+    record["signature"]["signature"] = f"{prefix}:{digits.upper()}"
+    assert not verify(json.dumps(record), key).valid
+
+
+@pytest.mark.parametrize("width", range(1, 10))
+def test_egress_fractional_seconds(tmp_path: Path, width: int) -> None:
+    record = json.loads(_EGRESS_PATH.read_bytes())
+    key = Ed25519PrivateKey.generate()
+    record["timestamp"] = "2026-09-30T12:00:00." + "1" * width + "Z"
+    _resign(record, key)
+    result = verify(json.dumps(record), _key_hex(key))
+    assert result.valid and result.timestamp == record["timestamp"]
+    entry = {"type": "evidence_receipt", "detail": record}
+    assert verify_chain(_write(tmp_path, [entry]), _key_hex(key)).valid

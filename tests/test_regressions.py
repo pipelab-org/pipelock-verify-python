@@ -165,6 +165,7 @@ def test_bogus_timestamp_rejected_with_valid_signature():
         "2026-13-09T12:00:00Z",  # invalid month
         "2026-04-32T12:00:00Z",  # invalid day
         "2026-04-09T25:00:00Z",  # invalid hour
+        "2026-04-09T12:00:00.\u0661\u0662\u0663Z",  # non-ASCII fraction
         "",  # empty
         "garbage",
     ],
